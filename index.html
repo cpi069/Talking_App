@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>Chat</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+      body { margin: 0; font-family: sans-serif; background: #36393f; color: white; display: flex; height: 100vh; overflow: hidden; }
+      #sidebar { width: 250px; background: #2f3136; padding: 20px; border-right: 1px solid #202225; display: flex; flex-direction: column; overflow-y: auto; }
+      @media (max-width: 600px) { #sidebar { display: none; } } /* Hide sidebar on phone */
+      
+      h3 { color: #8e9297; text-transform: uppercase; font-size: 12px; margin-bottom: 10px; }
+      .room-block { margin-bottom: 20px; }
+      .room-name { font-weight: bold; color: #fff; margin-bottom: 5px; }
+      .user-list { list-style: none; padding-left: 15px; margin: 0; }
+      .user-list li { color: #8e9297; font-size: 14px; }
+      .user-list li::before { content: "•"; color: #3ba55c; margin-right: 5px; } 
+
+      #main-chat { flex-grow: 1; display: flex; flex-direction: column; }
+      #controls { padding: 15px; background: #36393f; border-bottom: 1px solid #202225; display: flex; gap: 10px; }
+      input.ctrl { padding: 8px; border-radius: 5px; border: none; background: #202225; color: white; }
+      
+      #messages { list-style: none; margin: 0; padding: 20px; flex-grow: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+      .message-box { padding: 8px 12px; border-radius: 4px; max-width: 80%; word-wrap: break-word; }
+      .system { align-self: center; color: #8e9297; font-size: 12px; font-style: italic; }
+      .them { align-self: flex-start; }
+      .me { align-self: flex-end; background: #5865f2; color: white; }
+      .img-msg { max-width: 100%; border-radius: 8px; margin-top: 5px; }
+
+      #form { background: #40444b; padding: 20px; display: flex; gap: 10px; }
+      #input { border: none; padding: 10px 15px; flex-grow: 1; border-radius: 8px; background: #2f3136; color: white; }
+      button { background: #5865f2; border: none; padding: 10px 20px; border-radius: 5px; color: #fff; cursor: pointer; font-weight: bold; }
+      button:disabled { background: #4f545c; cursor: not-allowed; }
+      #file-btn { background: #3ba55c; padding: 10px 15px; }
+    </style>
+  </head>
+  <body>
+    <div id="sidebar">
+      <h3>Active Rooms</h3>
+      <div id="room-list-container"></div>
+    </div>
+    <div id="main-chat">
+      <div id="controls">
+        <input id="username-input" class="ctrl" placeholder="Username" />
+        <input id="room-input" class="ctrl" placeholder="Room Name" />
+        <button onclick="joinGame()" id="join-btn">Join</button>
+      </div>
+      <ul id="messages"></ul>
+      <form id="form">
+        <input type="file" id="file-input" accept="image/*" style="display: none;" />
+        <button type="button" id="file-btn" onclick="document.getElementById('file-input').click()" disabled>+</button>
+        <input id="input" autocomplete="off" placeholder="Message..." disabled />
+        <button id="send-btn" disabled>Send</button>
+      </form>
+    </div>
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+      var socket = io();
+      var currentRoom = "", myName = "";
+      var roomContainer = document.getElementById('room-list-container');
+      var form = document.getElementById('form');
+      var input = document.getElementById('input');
+      var messages = document.getElementById('messages');
+      var joinBtn = document.getElementById('join-btn');
+      var fileBtn = document.getElementById('file-btn');
+      var fileInput = document.getElementById('file-input');
+      var roomInput = document.getElementById('room-input');
+      var userInput = document.getElementById('username-input');
+
+      function joinGame() {
+        myName = userInput.value;
+        currentRoom = roomInput.value;
+        if (myName && currentRoom) {
+          socket.emit('join room', { room: currentRoom, username: myName });
+          input.disabled = false;
+          document.getElementById('send-btn').disabled = false;
+          fileBtn.disabled = false;
+          joinBtn.disabled = true;
+          userInput.disabled = true;
+          roomInput.disabled = true;
+          input.focus();
+        } else { alert("Enter Name and Room!"); }
+      }
+
+      socket.on('update room list', (roomState) => {
+        roomContainer.innerHTML = "";
+        for (const [roomName, users] of Object.entries(roomState)) {
+          let userItems = users.map(u => `<li>${u}</li>`).join("");
+          roomContainer.innerHTML += `<div class="room-block"><div class="room-name"># ${roomName}</div><ul class="user-list">${userItems}</ul></div>`;
+        }
+      });
+
+      form.addEventListener('submit', function(e) {
+        e.preventDefault();
+        if (input.value && myName) {
+          socket.emit('chat message', { msg: input.value, room: currentRoom, username: myName });
+          input.value = '';
+        }
+      });
+
+      fileInput.addEventListener('change', function() {
+        const file = fileInput.files[0];
+        if (file) {
+           const reader = new FileReader();
+           reader.onload = function(e) {
+             socket.emit('image upload', { image: e.target.result, room: currentRoom, username: myName });
+           };
+           reader.readAsDataURL(file);
+           fileInput.value = ""; 
+        }
+      });
+
+      socket.on('chat message', function(data) {
+        var item = document.createElement('li');
+        item.classList.add('message-box');
+        if (data.type === 'system') {
+           item.classList.add('system');
+           item.textContent = data.text;
+        } else if (data.type === 'image') {
+           if (data.user === myName) item.classList.add('me');
+           else item.classList.add('them');
+           item.innerHTML = `<strong>${data.user}:</strong><br><img src="${data.src}" class="img-msg" />`;
+        } else {
+           if (data.user === myName) {
+             item.classList.add('me');
+             item.textContent = data.text; 
+           } else {
+             item.classList.add('them');
+             item.textContent = `${data.user}: ${data.text}`; 
+           }
+        }
+        messages.appendChild(item);
+        messages.scrollTop = messages.scrollHeight;
+      });
+
+      socket.on('clear chat', () => { messages.innerHTML = ""; });
+    </script>
+  </body>
+</html>
